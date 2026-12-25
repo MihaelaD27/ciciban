@@ -1,0 +1,106 @@
+CICIBAN DATASET 11: TITLE -> TYPE OF THE WORK (VRSTA DELA)
+==========================================================
+
+File:    dataset11.jsonl
+Script:  make_ciciban_d11.py  (types and page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets the page image(s), a TITLE and the list of 9 possible types,
+and answers with the type of that work (one Slovenian type name).
+
+Example:
+  prompt: "<image>\nAli je „KRIŽANKA“ zgodba, pesem ali kaj drugega? Določi vrsto.
+           Izbiraj med: dejavnost, strip, dramska igra, rebus, drugo, uganka, pismo,
+           zgodba, pesem. Odgovori samo z imenom vrste."
+  answer: uganka
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: Gemini gave every content block a type; 37 different type names
+   came out (story, article, song, crossword, other_work, ...).
+
+2. 2026-12-24: the 37 types were merged into 9 (ciciban_chains.py,
+   TYPE_SYNONYMS + norm_type), the same merge that decides the page links in
+   D2-D10:
+   - article = story (Gemini mixes them for the same text)
+   - song, poem_or_song, ... = poem; crossword, riddle, puzzle_solution, ... = puzzle
+   - type other / letter / article whose TITLE says what it is: "Dragi...",
+     "Spoštovani...", "...pismo" -> letter; "križanka", "rešitev", "uganke",
+     "zagonetka", "številnica" -> puzzle
+
+3. 2026-12-25: D11 asks for this merged type. Options considered:
+   (a) title -> type (chosen): one clear answer per work, easy to score
+       (accuracy, confusion matrix per type);
+   (b) page -> set of types on the page: loses which work is which type.
+   The closed list of types is written in every prompt.
+
+
+RULES
+-----
+1. One row per titled work (with or without text) = the same 2,683 rows as D8
+   (checked: same ids).
+
+2. Pages of the row = all pages of the work (title page + continuation pages,
+   same page links as D2-D10).
+
+3. Answer = Slovenian name of the merged type of the TITLE block:
+     story    -> zgodba          (1,108 rows)
+     other    -> drugo             (611)
+     poem     -> pesem             (408)
+     puzzle   -> uganka            (300)   riddles, crosswords, solutions
+     activity -> dejavnost          (82)
+     rebus    -> rebus              (56)
+     comic    -> strip              (45)
+     letter   -> pismo              (40)
+     play     -> dramska igra       (33)
+   "dramska igra" and not just "igra": in Slovenian "igra" is also a game
+   (e.g. "IGRA S ŠIBICAMI" is a matchstick game, type drugo).
+
+4. Prompts (random with seed 42):
+   - 1 page: 15 question wordings; several pages: page-count sentence (correct
+     grammar for 2 / 3-4 / 5+) + 8 question wordings
+   - list of the 9 types in a new random order in every row (so the model does
+     not learn the position), with 5 wordings ("Izberi eno od vrst: ...",
+     "Možne vrste: ...", ...)
+   - in 3 of 5 rows a short note: "Odgovori samo z imenom vrste." etc.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            2,683  (2,410 train / 273 test, split_grouped/, 0 rows across)
+  one page:      2,502
+  several pages:   181
+Test rows per type: zgodba 118, drugo 57, pesem 53, uganka 17, dejavnost 14,
+strip 7, dramska igra 4, pismo 2, rebus 1.
+
+
+LEFT OUT
+--------
+- untitled blocks (the prompt needs a title)
+- 22 titles that occur twice on one page (readers' letters; ambiguous)
+- continuation blocks (they are part of the work, not a new work)
+
+
+NOTES
+-----
+- The labels are Gemini's types (after merging), not checked by hand. "drugo"
+  is a catch-all (611 rows) and some works are typed differently than a human
+  would (e.g. a matchstick game as drugo, not dejavnost). This is part of the
+  manual evaluation of the annotations (other part of the paper).
+- Classes are unbalanced; small types in test (rebus 1, pismo 2, dramska igra
+  4) give unstable per-type scores. Report macro and micro accuracy.
+
+
+HOW TO REBUILD
+--------------
+  cd /work/home/matejm/IJS/ciciban
+  python make_ciciban_d11.py \
+    --input out_argon_meta/out_*/*_dataset.jsonl \
+    --images-dir images \
+    --output dataset11.jsonl
+  (optional: --max-pages N, --seed 42, --approved page_links_decisions.json)

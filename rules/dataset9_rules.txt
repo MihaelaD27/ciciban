@@ -1,0 +1,124 @@
+CICIBAN DATASET 9: ALL TITLES OF A PAGE -> ILLUSTRATIONS OF EACH TITLE
+======================================================================
+
+File:    dataset9.jsonl
+Script:  make_ciciban_d9.py  (boxes as in make_ciciban_d8.py; page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets the page image(s) and ALL titles printed on the (first) page,
+and returns for each title the boxes of its illustrations:
+    [{"naslov": "...", "ilustracije": [...]}, ...]   (same order as in the prompt)
+
+Example (work TINČE IN BINČE continues on the next page, so 2 pages):
+{"id": "1945-46_page_003",
+ "image_path": ["images/1945-46_page_0003.jpg", "images/1945-46_page_0004.jpg"],
+ "conversations": [
+   {"from": "human", "value": "<image>\n<image>\nPodani sta 2 zaporedni strani. Za naslove „KRIŽANKA“, „IGRA S ŠIBICAMI“, „UGANKE“, „TINČE IN BINČE“ poišči pripadajoče slike in vrni njihove koordinate. Besedila se lahko nadaljujejo na naslednjih straneh; pri vsaki ilustraciji navedi stran. Vrni JSON seznam oblike [{\"naslov\": ..., \"ilustracije\": [...]}, ...]."},
+   {"from": "gpt", "value": "[{\"naslov\": \"KRIŽANKA\", \"ilustracije\": [{\"stran\": 1, \"box\": [0.3038, 0.1289, 0.4163, 0.4129]}]}, {\"naslov\": \"IGRA S ŠIBICAMI\", \"ilustracije\": \"Delo nima ilustracij.\"}, {\"naslov\": \"UGANKE\", \"ilustracije\": \"Delo nima ilustracij.\"}, {\"naslov\": \"TINČE IN BINČE\", \"ilustracije\": [{\"stran\": 1, \"box\": [...]}, ...]}]"}]}
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py.
+
+2. 2026-12-25: D9 = D7 (page -> all titles) combined with D8 (title ->
+   illustrations): the titles are GIVEN in the prompt and the model has to
+   match the illustrations to them.
+   - Because the titles are given, works without a title cannot be in D9
+     (there is nothing to give). The same for a work continued from the
+     previous page: its title is on the previous page, so it belongs to
+     that page's row.
+   - Pages that have the same text go together: if a work on the page
+     continues, the next pages are added (as in D4).
+   - A work without illustrations: "Delo nima ilustracij." (as D8).
+   - Rebus pictures and works without text (comics) are included (as D8).
+
+
+RULES
+-----
+1. One row per page that has at least one title.
+
+2. Titles in the prompt: all titles printed on the page, in the annotation's
+   reading order, each in „…“ quotes. Titles that occur twice on the page
+   (readers' letters) are left out (ambiguous).
+
+3. Pages of the row: the page itself plus the following pages as long as
+   one of its works continues (up to the last page of the longest work).
+
+4. Answer: JSON list, one entry per title in the prompt's order:
+   {"naslov": title, "ilustracije": ...} where "ilustracije" is exactly as in
+   D8: [[x1, y1, x2, y2], ...] for 1 page; [{"stran": K, "box": [...]}, ...]
+   for several pages (K = position of the page in the row, 1 = first image);
+   "Delo nima ilustracij." when the work has none.
+
+5. Illustrations on the page that belong to a work whose title is NOT on the
+   page (continued from the previous page, or a work without a title) are not
+   in the answer.
+
+6. Prompts: 15 variants for several titles, 8 singular variants for a page
+   with one title, plus for several pages a page-count sentence and a note
+   that works can continue (3 wordings), and a JSON format instruction
+   (5 wordings), all picked at random (seed 42).
+
+7. id: <page_id>. Image paths relative; "image_path" is a string for 1 image,
+   a list for several. Pages marked needs_review are included.
+
+8. No train/test split in the file; use split_grouped/ by page. No row has
+   pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            1,268 (pages with at least one title)
+Split:           1,135 train / 133 test
+                 (multi-page rows: 164 train / 17 test)
+Works:           2,683 (745 of them "Delo nima ilustracij.")
+Boxes:           5,253 (the same as D8)
+
+Titles per row:
+   1     627
+   2     421
+   3      74
+   4      50
+   5-8    59
+   9+     37  (most: 17 titles)
+
+Images per row:
+   1          1,087 rows
+   2            163 rows
+   3-5           15 rows
+   6 or more      3 rows (6, 8 and 19 pages)
+
+
+WHAT IS LEFT OUT
+----------------
+  150  pages without any title (nothing to give in the prompt)
+   22  titles that occur twice on one page (left out of the title list)
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Score per title like D8 (box matching, e.g. IoU >= 0.5, precision /
+  recall / F1), and also whether each box was given to the RIGHT title
+  (a box under the wrong title counts as an error).
+- Long answers on pages with many titles (up to 17) or long works (up to
+  7,765 characters).
+- Titles, boxes and their assignment follow the annotation; errors there
+  belong to the separate manual evaluation of the annotation quality.
+
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d9.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset9.jsonl
+
+Options:
+  --max-pages N    skip pages whose works need more than N pages

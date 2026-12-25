@@ -1,0 +1,114 @@
+CICIBAN DATASET 7: PAGE -> ALL TITLES ON THE PAGE
+=================================================
+
+File:    dataset7.jsonl
+Script:  make_ciciban_d7.py
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets ONE page image and returns all titles printed on that page,
+as a JSON list in reading order.
+
+Example:
+{"id": "1945-46_page_003",
+ "image_path": "images/1945-46_page_0003.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nVrni naslove vseh zgodb, pesmi in drugih del na strani. Odgovor zapiši kot JSON seznam: [\"naslov 1\", \"naslov 2\", ...]."},
+   {"from": "gpt", "value": "[\"KRIŽANKA\", \"IGRA S ŠIBICAMI\", \"UGANKE\", \"TINČE IN BINČE\"]"}]}
+
+Page without titles: the answer is the sentence "Na strani ni naslovov."
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title (or none, when the block continues
+   a work from the previous page or Gemini found no title).
+
+2. 2026-12-25: one row per page, like D1 (page -> all boxes), but the answer
+   is the list of titles. Every page is included: a page without any title
+   gets one fixed sentence, "Na strani ni naslovov.", the same idea as the
+   no-title answers in D2, D4 and D6.
+
+3. Only titles printed on that page count. A work that continues from the
+   previous page does not add its title again (its title is on the previous
+   page). Pages are therefore never joined in D7: always 1 image.
+
+
+RULES
+-----
+1. One row per scanned page, exactly 1 image.
+
+2. Answer = JSON list of all titles on the page, in the order of the
+   annotation's content blocks (Gemini's reading order: usually top to
+   bottom, left column before right column). Titles with extra whitespace
+   removed, original capitals kept.
+
+3. A title printed twice on the page is listed twice (7 pages, mostly
+   readers' letters "Dragi striček!" / "Dragi Ciciban!").
+
+4. No title on the page -> "Na strani ni naslovov." (plain sentence, not
+   JSON).
+
+5. Prompts: 20 variants plus a JSON format instruction (5 wordings), picked at
+   random (seed 42).
+
+6. id: <page_id>. Image path relative: images/<volume>_page_<NNNN>.jpg.
+   Pages marked needs_review are included.
+
+7. No train/test split in the file; use split_grouped/ by page.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            1,418 (every annotated page)
+Split:           1,276 train / 142 test
+Titles:          2,705 in total
+Pages without titles: 150 (141 train / 9 test) -> "Na strani ni naslovov."
+
+Titles per page:
+   0     150 pages
+   1     627 pages
+   2     421 pages
+   3      74 pages
+   4      50 pages
+   5      17 pages
+   6+     79 pages (most: 17 titles on 1975-76_page_062)
+
+
+WHAT IS LEFT OUT
+----------------
+Nothing: every annotated page has a row.
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Score as a set or a list: e.g. precision / recall of titles (exact match
+  after normalizing whitespace and case), and optionally order.
+- The answer for pages without titles is a sentence, not JSON: compare it
+  directly. Score these 150 pages separately (only 9 in test).
+- The pages without titles are mostly pages where a story only continues
+  (title on an earlier page), and a few empty pages (covers).
+- Titles follow the annotation. Titles that are printed but were missed by
+  Gemini (e.g. rebus titles drawn as pictures), and readers' letters whose
+  "title" is the greeting, belong to the separate manual evaluation of the
+  annotation quality.
+- Known title problems that show up as answers: "RAĆJA DRUűINA V MESTU"
+  (should be RAČJA DRUŽINA V MESTU), "VOLK V" (should be VOLK V MESTU),
+  "TINČE IN BINČE" vs "TINČE IN BINČE MLADINSKA POVEST".
+
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d7.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset7.jsonl
+
+Options:
+  --skip-no-titles   leave out pages without titles
+                     (instead of "Na strani ni naslovov.")

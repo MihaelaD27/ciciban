@@ -1,0 +1,174 @@
+CICIBAN DATASET 4: AUTHOR -> TITLE + TEXT OF THEIR WORK(S)
+=========================================================
+
+File:    dataset4.jsonl
+Script:  make_ciciban_d4.py  (page links and rebus text: ciciban_chains.py;
+         text joining and rebus note: make_ciciban_d3.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-24 (merged types; article = story;
+         "Besedilo nima naslova." for works without a title)
+
+
+TASK
+----
+The model gets the page image(s) and an AUTHOR (as printed), and returns the
+title and text of every work by that author that starts on the page, as a
+JSON list: [{"naslov": "...", "besedilo": "..."}, ...]
+
+Example, one work:
+{"id": "1945-46_page_011_author_3",
+ "image_path": "images/1945-46_page_0011.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nAvtor: Pionir Jurček iz Novega mesta. Vrni naslov in besedilo. Odgovori kot JSON seznam: [{\"naslov\": ..., \"besedilo\": ...}]."},
+   {"from": "gpt", "value": "[{\"naslov\": \"KURE\", \"besedilo\": \"Jaz sem mali Jure\\nrad preganjam kure.\\nKure pa bežijo,\\nmene se bojijo.\"}]"}]}
+
+Example, work without a title:
+{"id": "1945-46_page_099_author_2",
+ "image_path": "images/1945-46_page_0099.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nKakšen je naslov dela avtorja Tone Slodnjak, III. a r., Ljubljana in kaj piše v njem? Odgovori kot JSON seznam: [{\"naslov\": ..., \"besedilo\": ...}]."},
+   {"from": "gpt", "value": "[{\"naslov\": \"Besedilo nima naslova.\", \"besedilo\": \"PREDEN ŠE SMO ABECEDO ZNALI,\\nŽE SMO S KREDO PO OGRAJAH ČRKI O IN F PISALI\\n...\"}]"}]}
+
+Several works by the same author on one page (33 rows), e.g. two poems by
+Zoran Hudales on 1945-46_page_018 -> a list with two entries.
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title, author, text and type.
+
+2. 2026-12-02, first version: one row per (page, author). The answer lists all
+   works by that author whose title is on the page. Works without a title,
+   author or text were skipped. Multi-page works and rebuses are handled
+   exactly as in D3 (same code). Result: 1,909 rows.
+
+3. 2026-12-24, page links: same decisions as D2/D3 (types merged, article =
+   story, a sentence cut over a page break is always joined). 14 answers got
+   their missing continuation; still 1,909 rows.
+
+4. 2026-12-24, works without a title: like D2 ("Ilustracija nima naslova."),
+   a work that has an author and text but NO title is no longer skipped; its
+   "naslov" is always the same sentence: "Besedilo nima naslova."
+   Works without an author are still skipped (the question needs an author).
+   1,909 -> 1,954 rows (+45). All earlier answers stayed the same.
+   Old version in backup_2026-12-24_before_no_title/.
+
+5. Train/test split: the grouped split in split_grouped/ (2026-11-30, by page,
+   1,276 train / 142 test pages). Every multi-page row is fully in train or
+   fully in test. Not redone (see dataset2_rules.txt).
+
+
+RULES
+-----
+1. One row per (page, author): all works by that author that START on the
+   page, in page order.
+
+2. A work = a content block with an author and text:
+   - with a title: "naslov" = the title (extra whitespace removed, original
+     capitals kept)
+   - without a title: "naslov" = "Besedilo nima naslova."
+   An untitled FIRST block that is joined to the previous page is not a work
+   of its own: it is the continuation of a work that starts there, and its
+   text is part of that work's answer.
+
+3. "besedilo" = the work's text, line breaks kept. A work that continues on
+   the next page(s) is joined exactly as in D3 (same page links, see
+   PAGE LINKS in dataset2_rules.txt); the row then gets all pages from the
+   first to the last page of the longest work in the answer.
+
+4. Rebus: text rebuilt from its pictures' words; the prompt adds
+   "Sličice, ki nadomeščajo besede, preberi kot besede."
+
+5. Author in the prompt: as annotated (extra whitespace removed). Same author
+   string = same row; small differences in spelling make separate rows.
+
+6. Prompts: 20 variants for one page, 10 for several pages, 6 when the author
+   has several works, picked at random (seed 42). Every prompt ends with a JSON format
+   instruction (5 wordings, see PROMPT SENTENCES).
+   Several pages: the prompt starts with "Podani sta 2 zaporedni strani." /
+   "Podane so N zaporedne strani."
+
+7. If ANY work of the author on that page cannot be completed, the whole row
+   is left out (so an answer is never missing a work).
+
+8. id: <page_id>_author_<n>. Image paths relative; "image_path" is a string
+   for 1 image, a list for several. Pages marked needs_review are included.
+
+9. No train/test split in the file; use split_grouped/ by page. No row has
+   pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            1,954
+Split:           1,734 train / 220 test
+                 (multi-page rows: 112 train / 14 test)
+Works in answers: 1,987
+   rows with 1 work           1,921
+   rows with several works       33
+Rows with a work without a title: 45 (38 train / 7 test)
+Rebus rows:      46
+
+Images per row:
+   1          1,828 rows
+   2            113 rows
+   3-5           11 rows
+   6 or more      2 rows (6 and 8 pages)
+
+Answer length (characters): median 515, 90% under 2,297,
+   61 answers over 4,000, longest 25,391.
+
+
+WHAT IS LEFT OUT
+----------------
+  835  works without an author (762 with a title, 73 without)
+    1  work without text
+  Untitled first blocks that continue the previous page are not separate
+  works (they are inside the answer of the work they continue).
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Answers are JSON: check that the model's output parses, then compare
+  naslov and besedilo separately (e.g. exact match for naslov, CER/WER for
+  besedilo).
+- Score the "Besedilo nima naslova." works separately (only 7 rows in test).
+- Long answers: 61 over 4,000 characters, longest 25,391. Check the max
+  sequence length.
+- Author problems in the annotation: Gemini sometimes copied an author to the
+  next work that has no printed author (e.g. 1945-46_page_018: "Zoran
+  Hudales" is printed only above "Ko legel je na vas večer", but is also given
+  to "Proč vse žalostne spomine!"). The 33 several-works rows are where this
+  shows. This is part of the manual evaluation of the annotation.
+- Many "authors" of readers' contributions are long strings with school and
+  class ("Tone Slodnjak, III. a r., Ljubljana"); the model has to repeat
+  them exactly as printed.
+
+
+PROMPT SENTENCES (since 2026-12-25)
+-----------------------------------
+The short sentences that are added to some prompts have several wordings,
+picked at random (shared code in ciciban_chains.py):
+- number of pages (5 wordings; correct grammar for 2, 3-4 and 5+ pages,
+  e.g. "Podani sta 2 zaporedni strani.", "Dobiš 3 strani, ki si sledijo.",
+  "Podanih je 5 zaporednih strani.")
+- rebus note (5 wordings, e.g. "Sličice, ki nadomeščajo besede, preberi kot
+  besede.", "Kjer je namesto besede sličica, zapiši besedo.")
+- JSON format instruction (5 wordings, e.g. 'Odgovori kot JSON seznam: ...',
+  'Vrni JSON seznam oblike ...')
+
+Only the prompts changed (2026-12-25); all answers and images stayed the same.
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d4.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset4.jsonl
+
+Options:
+  --max-pages N       skip rows needing more than N page images
+  --skip-untitled     leave out works without a title
+                      (instead of "Besedilo nima naslova.")

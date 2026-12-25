@@ -1,0 +1,192 @@
+CICIBAN DATASET 3: TITLE -> FULL TEXT OF THE WORK
+=================================================
+
+File:    dataset3.jsonl
+Script:  make_ciciban_d3.py  (page links and rebus text: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-24 (merged types for page links; article = story)
+
+
+TASK
+----
+The model gets the page image(s) and a TITLE, and returns the whole text
+(besedilo) of the work with that title.
+
+Example, work on one page (1 image):
+{"id": "1945-46_page_003_t02",
+ "image_path": "images/1945-46_page_0003.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nVrni celotno besedilo pod naslovom „IGRA S ŠIBICAMI“."},
+   {"from": "gpt", "value": "Sestavi s šibicami ime velike madžarske reke Tisa.\nPreloži dve šibici tako, da dobiš novo besedo — vsakemu pionirju dobro znano ime."}]}
+
+Example, work continues on the next page (several images):
+{"id": "1945-46_page_003_t04",
+ "image_path": ["images/1945-46_page_0003.jpg", "images/1945-46_page_0004.jpg"],
+ "conversations": [
+   {"from": "human", "value": "<image>\n<image>\nPodani sta 2 zaporedni strani. Prepiši delo z naslovom „TINČE IN BINČE“, ki se začne na 1. strani."},
+   {"from": "gpt", "value": "MLADINSKA POVEST\n1.\nBila sta dvojčka. ... (text of both pages)"}]}
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title, author, text and type; a rebus has
+   no plain text but "segments": text pieces and pictures, each picture with
+   the word it stands for ("label").
+
+2. 2026-12-02, first version: one row per titled block with text. Works that
+   continue on the next pages were joined with the same page-linking code as
+   D2 (ciciban_chains.py), walking FORWARD from the title page. At first the
+   limit was 3 pages, so 6 long works were left out.
+
+3. Rebuses: the text is rebuilt from the segments, each picture replaced by
+   its word, so the answer reads as one normal text. First the picture words
+   were in [brackets]; then we switched to plain words (in capitals when the
+   rebus is written in capitals). The prompt of a rebus row adds
+   "Sličice, ki nadomeščajo besede, preberi kot besede."
+
+4. 2026-12-02, page limit removed: the 6 long works (4 to 19 pages) are now
+   included. Result: 2,642 rows.
+
+5. 2026-12-24, decisions (same as D2):
+   a) No manual review of links; links with really different types are not
+      used.
+   b) Types merged (37 -> 10), labels fixed by title, and an "other" block is
+      joined when the sentence continues over the page break. 19 answers got
+      their missing continuation. The number of rows did not change (2,642):
+      page links only change how long an answer is, never whether a row exists.
+   c) After checking examples: "article" and "story" are treated as the same
+      type for page linking, and a sentence cut in half over a page break is
+      always joined, whatever the types (except a rebus next to another type).
+      9 more answers got their missing continuation. Still 2,642 rows.
+   Old versions in backup_2026-12-24_before_type_merge/ and
+   backup_2026-12-24_before_article_merge/.
+
+6. Train/test split: the grouped split in split_grouped/ (2026-11-30, by page,
+   1,276 train / 142 test pages). Every multi-page row is fully in train or
+   fully in test. Not redone (see dataset2_rules.txt).
+
+
+RULES
+-----
+1. One row per TITLED block that has text (one work).
+
+2. Answer = the block's text, stripped at the start and end; line breaks
+   inside the text are kept (verses of poems stay on separate lines).
+
+3. Work continues on the next page(s): the last block of the title page goes
+   on when the FIRST block of the next page has no title and the link is used
+   (see PAGE LINKS in dataset2_rules.txt; D2, D3 and D4 use the same links).
+   Then:
+   - the row gets all pages: title page first, then the continuation pages,
+     in page order (one <image> tag per page)
+   - the answer is the texts of all pages joined: with a line break when the
+     previous part ends a sentence (. ! ? … : or a closing quote), otherwise
+     with a space (the sentence goes on over the page break)
+   - the prompt starts with a sentence giving the number of pages
+     (see PROMPT SENTENCES) and says the work starts on page 1.
+   No page limit (longest: 19 pages).
+
+4. Rebus: text rebuilt from segments, each picture replaced by its word
+   (capitals if the rebus is in capitals). Pictures without a word
+   (decorative drawings) are left out. Prompt adds
+   "Sličice, ki nadomeščajo besede, preberi kot besede."
+
+5. The title in the prompt is written in „…“ quotes, with extra whitespace
+   removed and the original capitals kept.
+
+6. Prompts: 25 Slovenian variants for 1 page, 20 for several pages, picked at
+   random (seed 42).
+
+7. id: <page_id>_<block id> (e.g. 1945-46_page_003_t02).
+
+8. Image paths relative: images/<volume>_page_<NNNN>.jpg
+   ("image_path" is a string for 1 image, a list for several).
+
+9. Pages marked needs_review are included.
+
+10. No train/test split in the file; use split_grouped/ by page. No row has
+    pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            2,642 (out of 2,705 titled blocks)
+Split:           2,372 train / 270 test
+                 (multi-page rows: 163 train / 17 test)
+Rebus rows:      56
+
+Images per row:
+   1          2,462 rows
+   2            162 rows
+   3-5           15 rows
+   6 or more      3 rows (6 pages; 8 pages: DOGODIVŠČINE ČAROVNICE PRIMULE
+                          PODPETELINJEK; 19 pages: GOSPOD KOZAMURNIK)
+
+Answer length (characters):
+   median 402, 90% under 2,149, 99% under 6,776
+   76 answers longer than 4,000 characters
+   longest: 31,352 characters (GOSPOD KOZAMURNIK, 1989-90_page_339_t01, 19 pages)
+
+
+WHAT IS LEFT OUT (63 titled blocks)
+----------------
+   41  title without text: comics and picture-only items
+       ("BREZ BESED", "Zgodba brez besed", the Miha comics, MUCEK, ...)
+   22  same title twice on one page: readers' letters whose "title" is the
+       greeting ("Dragi striček!", "Dragi Ciciban!", "Dragi urednik!") on
+       1955-56 pages 034, 050, 066, 082, 098, 114, 131.
+       "Give the text of Dragi Ciciban!" has no single answer.
+   List: d3_left_out.tsv (made on 2026-12-02; its 6 "too_many_pages" rows
+   are now INCLUDED, since the page limit was removed).
+
+   Untitled blocks never get a row (no title to ask for). That includes the
+   13 rebuses without a title (see dataset2_rules.txt).
+
+Answers that end at the bottom of a page: when the next page starts with an
+untitled block of a really different type and the sentence does not continue
+over the page break, that block is a new work by our rules (44 such cases),
+so the answer correctly ends on the title page.
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Long answers: 76 answers over 4,000 characters (over ~1,500 tokens), the
+  longest 31,352 characters (~10,000 tokens) with 19 page images. Check the
+  max sequence length; such rows may need to be dropped or cut with
+  --max-pages N (then works longer than N pages are skipped, not cut).
+- GOSPOD KOZAMURNIK (19 pages, 1989-90_page_339-357) was flagged as
+  suspicious: some of those pages may be separate works.
+- Several images per row: the data loader must accept a list in image_path.
+- Score rebus rows separately (56 rows).
+- Text quality depends on Gemini's transcription; known title problems:
+  "RAĆJA DRUűINA V MESTU" (should be RAČJA DRUŽINA V MESTU), "VOLK V"
+  (should be VOLK V MESTU), "TINČE IN BINČE" vs "TINČE IN BINČE MLADINSKA
+  POVEST", and to check "MATIČKA FIRBEC IMA." and "5RA IN MIL1".
+
+
+PROMPT SENTENCES (since 2026-12-25)
+-----------------------------------
+The short sentences that are added to some prompts have several wordings,
+picked at random (shared code in ciciban_chains.py):
+- number of pages (5 wordings; correct grammar for 2, 3-4 and 5+ pages,
+  e.g. "Podani sta 2 zaporedni strani.", "Dobiš 3 strani, ki si sledijo.",
+  "Podanih je 5 zaporednih strani.")
+- rebus note (5 wordings, e.g. "Sličice, ki nadomeščajo besede, preberi kot
+  besede.", "Kjer je namesto besede sličica, zapiši besedo.")
+
+Only the prompts changed (2026-12-25); all answers and images stayed the same.
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d3.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset3.jsonl
+
+Options:
+  --max-pages N              skip works longer than N pages
+  --no-multipage             only works that fit on one page
+  --rebus-format brackets    picture words in [brackets]
+  --rebus-format none        leave rebuses out

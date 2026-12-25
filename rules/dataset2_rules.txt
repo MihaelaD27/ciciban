@@ -1,0 +1,281 @@
+CICIBAN DATASET 2: ILLUSTRATION BOX -> TITLE OF ITS WORK
+=======================================================
+
+File:    dataset2.jsonl
+Script:  make_ciciban_d2.py  (page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25 (all rebus pictures; merged types; article = story;
+         "Ilustracija nima naslova."; all pages of the work in every row)
+
+
+TASK
+----
+The model gets the page image(s) and the box of ONE illustration, and returns
+the title (naslov) of the work the illustration belongs to.
+
+Example, title on the same page (1 image):
+{"id": "1945-46_page_003_box_1",
+ "image_path": "images/1945-46_page_0003.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nNaslov za ilustracijo na [0.3038, 0.1289, 0.4163, 0.4129]."},
+   {"from": "gpt", "value": "KRIŽANKA"}]}
+
+Example, title on an earlier page (several images):
+{"id": "1945-46_page_004_box_0",
+ "image_path": ["images/1945-46_page_0003.jpg", "images/1945-46_page_0004.jpg"],
+ "conversations": [
+   {"from": "human", "value": "<image>\n<image>\nPodani sta 2 zaporedni strani. Kateri naslov pripada ilustraciji na [0.0595, 0.0940, 0.2354, 0.2651] na 2. strani?"},
+   {"from": "gpt", "value": "TINČE IN BINČE"}]}
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title, author, text and type, plus the
+   boxes of its illustrations ("images") and, for a rebus, its pictures
+   ("segments" of type image, each with the word it stands for).
+
+2. 2026-11-30, first version (one page only): each illustration was answered
+   with the title of its block, only when that title is on the same page.
+   Format copied from the Slovenec bbox -> caption dataset. At most 5 rebus
+   pictures per rebus. Result: 3,890 rows.
+
+3. Several pages: many works start on one page and continue on the next, so
+   an illustration on the 2nd page has no title of its own. We added rows
+   where the script walks back to the page with the title and gives the model
+   all pages from the title page to the illustration. To decide whether two
+   pages belong together we compared the block TYPES (see PAGE LINKS).
+   At first only the same type was accepted; links with different types were
+   put into a review page (review_page_links.html) to check by hand.
+
+4. 2026-12-02, page linking moved into ciciban_chains.py so D2, D3 and D4 all
+   join pages in exactly the same way. The page limit was removed (longest
+   chain: 19 pages). Result: 4,560 rows.
+
+5. 2026-12-24, decisions:
+   a) No manual review of links: too much work, and same type is the rule.
+      Links with really different types are simply not used.
+   b) All rebus pictures are used (no limit of 5), so every rebus picture can
+      be tested. 4,560 -> 5,211 rows.
+   c) The annotation uses ~37 type names inconsistently (e.g. letters and
+      crosswords are often "other"), so we merged them into 10 types and
+      fixed obvious labels by title, and an "other" block is joined when the
+      sentence clearly continues over the page break. This recovered 20 page
+      links (215 -> 235). 5,211 -> 5,220 rows.
+   d) After checking examples, we decided that "article" and "story" are the
+      same for page linking: Gemini labels the same non-fiction text "story"
+      on one page and "article" on the next. And a sentence cut in half at the
+      bottom of a page and finished on the next page is always joined,
+      whatever the types (except a rebus next to another type). Of the 10 new
+      links, 8 were checked as real continuations and 2 are probably new works
+      (1955-56_page_047, 1982-83_page_280). Links 235 -> 245.
+      5,220 -> 5,240 rows.
+   e) Illustrations whose work has NO title are no longer left out: they get
+      one fixed answer, "Ilustracija nima naslova." (as the Ilustrirani
+      Slovenec dataset4 did for images without a caption: "Slika nima opisa.").
+      "No title" follows our rules: the block has no title in the annotation,
+      and it is not joined to a titled block on an earlier page. Titles that
+      are printed but were missed by Gemini are part of the separate manual
+      evaluation of the annotation quality, not fixed here.
+      5,240 -> 5,554 rows (+314). All rows with a title stayed the same.
+   f) 2026-12-25: pages that have the same text go together, so a row now
+      gets ALL pages of the work (title page to the last continuation page),
+      as in D3-D5, not only the pages up to the illustration. Same rows, same
+      boxes, same answers; 549 rows got more pages. D6 uses exactly these rows.
+   g) 2026-12-25: the fixed sentence that says how many pages are given now
+      has 5 wordings (and correct grammar for 5+ pages: "Podanih je 5
+      zaporednih strani.").
+   Old versions are in backup_2026-12-24_before_type_merge/,
+   backup_2026-12-24_before_article_merge/, backup_2026-12-24_before_no_title/
+   and backup_2026-12-25_before_whole_work/.
+
+6. Train/test split: the grouped split in split_grouped/ (made 2026-11-30,
+   by page, 1,276 train / 142 test pages). It joins pages more generously than
+   D2 (any untitled block, whatever the type), so every multi-page D2 row is
+   fully in train or fully in test. The split was NOT redone after the type
+   merging: it already contained all these links, and keeping it fixed keeps
+   results comparable.
+
+
+RULES
+-----
+1. One row per illustration box. The boxes are exactly the D1 boxes:
+   - every box in a block's "images" field (normal illustrations)
+   - every box in a block's "segments" field of type "image" (rebus pictures);
+     ALL rebus pictures are used, each answered with its rebus title
+   A box that appears twice on a page is used once.
+
+2. Answer = the title of the block the box is annotated in, with extra
+   whitespace removed and the original capitals kept.
+   If the work has no title (see rule 5b), the answer is always the same
+   sentence: "Ilustracija nima naslova." (1 image, the illustration's page).
+
+3. Pages of a row = ALL pages of the work the box belongs to: from the page
+   with the title to the last page where the text continues, in page order
+   (same page links as D3-D5). A work on one page -> 1 image.
+
+4. Several pages -> one <image> tag per page; the prompt starts with a
+   sentence giving the number of pages (5 wordings, e.g. "Podani sta 2
+   zaporedni strani.", "Dobiš 3 strani, ki si sledijo.", "Podanih je 5
+   zaporednih strani.") and says on which page the box is
+   ("[x1, y1, x2, y2] na K. strani"). The box can be on any of the pages.
+
+5. When is the title on an earlier page:
+   - the box is in an UNTITLED block, and
+   - that block is the FIRST block on its page, and
+   - the page is linked to the previous page (see PAGE LINKS).
+   The script walks back page by page until it finds the titled block.
+
+5b. No title -> "Ilustracija nima naslova." when the box is in an untitled
+   block and:
+   - the block is not the first block on its page, or
+   - it is the first block, but the link to the previous page is not used
+     (types really differ and the sentence does not continue), or
+   - there is no previous page, or the walk back finds no title.
+
+6. Prompts: 25 Slovenian variants for 1 page, 20 for several pages, picked at
+   random (seed 42). Coordinates written with 4 decimals.
+
+7. Box coordinates: [x1, y1, x2, y2] scaled to 0-1 by the page width and
+   height. Within a page, rows are numbered top to bottom, then left to right
+   (id: <page_id>_box_<n>, n = position on the page).
+
+8. Image paths relative: images/<volume>_page_<NNNN>.jpg
+   ("image_path" is a string for 1 image, a list for several).
+
+9. Pages marked needs_review are included.
+
+10. No train/test split in the file. The split comes from split_grouped/,
+    by page. A row goes to train if all its pages are in train_ids.txt,
+    to test if all are in test_ids.txt. No row has pages on both sides.
+
+
+PAGE LINKS (shared with D3 and D4, in ciciban_chains.py)
+----------
+Page n continues page n-1 when the FIRST block of page n has no title.
+The link (last block of page n-1 -> first block of page n) is used when:
+  a) both blocks have the same type, or
+  b) they have the same type after merging (37 annotation types -> 9).
+     (number = blocks with that type in the annotation)
+
+     MERGED:
+       story    (1022) <- article (336), story_continuation (1),
+                          story_or_article (1)
+       poem      (380) <- song (42), poem_or_song (4), riddle_poem (1),
+                          poem_activity (1)
+       puzzle    (151) <- crossword (3), crossword_puzzle (1),
+                          crossword_or_puzzle (1), riddle (15), riddles (1),
+                          puzzle_solution (6), puzzle_solutions (1)
+       comic      (43) <- comic_strip (2), cartoon (1)
+       activity   (94) <- other_activity (2)
+       other     (773) <- other_work (41), other_text (17),
+                          other_work_or_activity (1), notice (2),
+                          commemorative_notice (1), section (1), joke (1),
+                          recipe (1), illustration (1), advertisement (2),
+                          table_of_contents (2)
+
+     KEPT SEPARATE (nothing merged into them):
+       rebus    (70)  own format, pictures instead of words
+       letter   (11)  own kind (gets more letters by title, see below)
+       play     (35)  own kind of text
+
+     The 9 types are never merged with each other: a link between e.g.
+     story and poem, or poem and puzzle, is not used (unless c) applies).
+
+     Labels fixed by title (only for blocks typed other / article / letter,
+     the labels Gemini used inconsistently):
+       title "Dragi...", "Spoštovani...", "pismo"                   -> letter
+       title "križanka", "rešitev", "uganke", "zagonetka", "številnica" -> puzzle
+     e.g. "Dragi striček!" typed other -> letter;
+          "VELIKA KRIŽANKA" typed other -> puzzle.
+  c) the sentence clearly continues over the page break, whatever the types
+     (page n-1 ends with a letter, comma or hyphen and page n starts
+     lowercase; for ALL-CAPS text the last line has 3+ words and page n
+     starts in capitals). Not used when one side is a rebus and the other is
+     not: in the checked cases that was always a new work.
+Otherwise (two really different types, e.g. story -> poem, poem -> puzzle,
+and the sentence ends on page n-1) the pages are NOT joined.
+Links: 301 in total, 245 used (215 same type, 14 same after merging,
+16 sentence continues), 56 not used.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            5,554
+                 5,240 with a title + 314 "Ilustracija nima naslova."
+Split:           5,102 train / 452 test
+                 (multi-page rows: 763 train / 47 test;
+                  no-title rows: 306 train / 8 test)
+Boxes seen:      5,570 (4,584 illustrations + 986 rebus pictures)
+
+Images per row:
+   1          4,744 rows
+   2            531 rows
+   3-5          106 rows
+   6-10          33 rows
+   19           140 rows (all illustrations of GOSPOD KOZAMURNIK)
+
+Different titles: 1,488 (+ the no-title answer)
+Most frequent answers:
+   Ilustracija nima naslova.    314  (illustrations without a title)
+   SRAKE                        158  (many separate rebuses with this title)
+   GOSPOD KOZAMURNIK            140  (one work linked over 19 pages)
+   PIONIRJI IN POMLAD            72  (rebus)
+   MARKO in njegov PALČEK        67  (rebus)
+   MAJDA SKLANJA                 66  (rebus)
+   PRVI APRIL NA LJUBLJANICI     63  (rebus)
+
+
+WHAT IS LEFT OUT (16 boxes)
+----------------
+    4  the same box belongs to two blocks with different titles (ambiguous)
+   12  duplicate boxes (same coordinates twice on a page, used once)
+
+Illustrations WITHOUT a title are not left out; they answer
+"Ilustracija nima naslova." (314 rows):
+  240  untitled first block, link to the previous page not used
+       (types really differ and the sentence does not continue)
+   61  untitled block that is NOT the first block on its page
+   12  untitled first block with no previous page
+    1  walk back to the title breaks (a page in between has several blocks)
+
+  These include the 91 pictures of 13 rebuses that have no title in the
+  annotation. On the pages, several of them do have a title, drawn as a rebus
+  itself, which Gemini read as the first line of the text (e.g. "[boy] IŠČE
+  [star] SEVERNICO", "NAŠA [Earth] POTUJE"). This belongs to the manual
+  evaluation of Gemini's annotation, not to the dataset rules.
+  Pages: 1965-66_page_048, 1975-76_page_209, 1982-83_page_024, 056, 091, 101,
+  181, 193, 1989-90_page_007, 075, 145, 228, 242.
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Several images per row: the data loader must accept a list in image_path
+  and several <image> tags in one prompt.
+- Long rows: 140 rows have 19 page images (every illustration of the GOSPOD
+  KOZAMURNIK chain, 1989-90_page_339-357). Earlier flagged as suspicious: some
+  of those pages may be separate works. Check memory / max images per sample;
+  --max-pages N leaves out works longer than N pages.
+- Rebus pictures are 986 of the 5,554 rows (about 18%; 895 with a title,
+  91 "Ilustracija nima naslova.") and repeat the same answer many times
+  (one rebus = up to 72 rows). Score rebus rows separately.
+- Score the "Ilustracija nima naslova." rows separately too (only 8 in test).
+- Annotation problems that show up as answers: "RAĆJA DRUűINA V MESTU"
+  (should be RAČJA DRUŽINA V MESTU), "TINČE IN BINČE" vs "TINČE IN BINČE
+  MLADINSKA POVEST" (same story, two titles), "VOLK V" (should be VOLK V MESTU).
+
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d2.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset2.jsonl
+
+Options:
+  --rebus-max-per-block N   at most N rebus pictures per rebus (default -1 = all,
+                            0 = none)
+  --max-pages N             skip rows whose work has more than N pages
+  --skip-untitled           leave out illustrations without a title
+                            (instead of "Ilustracija nima naslova.")

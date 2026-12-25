@@ -1,0 +1,128 @@
+CICIBAN DATASET 6: ILLUSTRATION BOX -> TITLE + AUTHOR + ILLUSTRATOR
+==================================================================
+
+File:    dataset6.jsonl
+Script:  make_ciciban_d6.py  (rows from make_ciciban_d2.py; names as in
+         make_ciciban_d5.py; page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets the page image(s) and the box of ONE illustration, and returns
+the title, author and illustrator of the work it belongs to, as JSON:
+    {"naslov": "...", "avtor": "...", "ilustrator": "..."}
+
+Example (story over 3 pages; the illustrator is printed only on the 3rd page):
+{"id": "1955-56_page_080_box_0",
+ "image_path": ["images/1955-56_page_0079.jpg", "images/1955-56_page_0080.jpg", "images/1955-56_page_0081.jpg"],
+ "conversations": [
+   {"from": "human", "value": "<image>\n<image>\n<image>\nTo so 3 zaporedne strani iz revije. Ilustracija na [0.0646, 0.0627, 0.4219, 0.5085] na 2. strani: vrni naslov, avtorja in ilustratorja dela. Odgovori v obliki JSON: {\"naslov\": ..., \"avtor\": ..., \"ilustrator\": ...}."},
+   {"from": "gpt", "value": "{\"naslov\": \"POTOVANJE NA KONEC SVETA\", \"avtor\": \"B. K.\", \"ilustrator\": \"JOŽE CIUHA\"}"}]}
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title, author, illustrator, text, type and
+   the boxes of its illustrations / rebus pictures.
+
+2. 2026-12-25: D6 = D2 + author + illustrator. It uses exactly the D2 rows
+   (same boxes, same pages, same titles, same train/test split); only the
+   answer is extended. Same code for the rows (make_ciciban_d2.py).
+
+3. Rebus pictures are included (as in D1 and D2): a rebus picture is drawn by
+   the rebus illustrator, and most rebuses have credits (51 of 70 have an
+   illustrator, 46 an author).
+
+4. Pages that have the same text go together: every row gets ALL pages of the
+   work (not only the pages up to the illustration). So credits printed at the
+   end of a story ("Napisal ... Narisal ...") are always in the row's images.
+   D2 was changed the same way on the same day, so D2 and D6 have the same
+   images.
+
+5. Missing names, as in D5: "Besedilo nima avtorja." /
+   "Besedilo nima ilustratorja." Missing title, as in D2:
+   "Ilustracija nima naslova."
+
+
+RULES
+-----
+1. Rows: exactly the D2 rows (see dataset2_rules.txt): one row per
+   illustration box and rebus picture; the row has all pages of the work the
+   box belongs to; with several pages the prompt says on which page the box
+   is ("[x1, y1, x2, y2] na K. strani").
+
+2. "naslov" = the D2 answer (title of the work, or "Ilustracija nima
+   naslova." for a work without a title).
+
+3. "avtor" / "ilustrator" = as annotated, extra whitespace removed, original
+   casing kept. From the title block (for a work without a title: from its
+   untitled block); if empty there, from the first continuation page of the
+   work that has one. If none: "Besedilo nima avtorja." /
+   "Besedilo nima ilustratorja."
+   This fills 102 author and 362 illustrator answers from continuation pages.
+
+4. Prompts: 20 variants for one page, 12 for several pages, plus a JSON format
+   instruction (5 wordings) and, for several pages, a page-count sentence (5
+   wordings), all picked at random (seed 42).
+
+5. id: <page_id>_box_<n> (same ids as D2). Image paths relative;
+   "image_path" is a string for 1 image, a list for several. Pages marked
+   needs_review are included.
+
+6. No train/test split in the file; use split_grouped/ by page. No row has
+   pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            5,554 (same as D2)
+Split:           5,102 train / 452 test
+Single page:     4,744 rows; several pages: 810 rows (140 of them 19 pages)
+No-title rows:   314 ("Ilustracija nima naslova.")
+Rebus pictures:  986 rows
+
+Author / illustrator:
+   with author                   3,712    no author        1,842
+   with illustrator              3,718    no illustrator   1,836
+   both                          3,055
+   author only                     657
+   illustrator only                663
+   neither                       1,179
+
+
+WHAT IS LEFT OUT (same as D2, 16 boxes)
+----------------
+    4  the same box belongs to two blocks with different titles (ambiguous)
+   12  duplicate boxes (same coordinates twice on a page, used once)
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Answers are JSON: check that the output parses, then score naslov, avtor
+  and ilustrator separately (exact match, or after normalizing case and
+  whitespace).
+- One work gives the same answer for all of its illustrations (rebuses up to
+  72 times, GOSPOD KOZAMURNIK 140 times). Score rebus rows and the
+  "nima naslova / avtorja / ilustratorja" rows separately.
+- Long rows: 140 rows with 19 page images (GOSPOD KOZAMURNIK). Check memory;
+  --max-pages N leaves out works longer than N pages.
+- Names follow the annotation; credits that are printed but missed by Gemini
+  (or given to the wrong work) belong to the separate manual evaluation of
+  the annotation quality.
+
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d6.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset6.jsonl
+
+Options (same as D2):
+  --max-pages N             skip rows whose work has more than N pages
+  --rebus-max-per-block N   at most N rebus pictures per rebus (-1 = all)
+  --skip-untitled           leave out illustrations without a title

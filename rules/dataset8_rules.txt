@@ -1,0 +1,124 @@
+CICIBAN DATASET 8: TITLE -> ITS ILLUSTRATIONS
+=============================================
+
+File:    dataset8.jsonl
+Script:  make_ciciban_d8.py  (page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets the page image(s) and a TITLE, and returns the boxes of all
+illustrations that belong to that work.
+
+Example, work on one page (same box format as D1):
+  prompt: "<image>\nKje so ilustracije dela „ČUDEŽNE PUNČKE“? Odgovori kot JSON seznam: [[x1, y1, x2, y2], ...]."
+  answer: [[0.048, 0.4408, 0.4614, 0.9414], [0.5632, 0.4929, 0.936, 0.9215]]
+
+Example, work over several pages (each box with its page, 1 = first image):
+  answer: [{"stran": 1, "box": [0.5696, 0.1085, 0.9106, 0.2597]},
+           {"stran": 2, "box": [0.0595, 0.0940, 0.2354, 0.2651]}, ...]
+
+Work without illustrations: "Delo nima ilustracij."
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title and the boxes of its illustrations
+   ("images") and, for a rebus, of its pictures ("segments" of type image).
+
+2. 2026-12-25: D8 is the reverse of D2 (box -> title): here title -> boxes.
+   - Pages that have the same text go together: the row gets ALL pages of the
+     work (same page links as D2-D6). This matters: in 123 works illustrations
+     are also on later pages, in 34 works ONLY on later pages.
+   - Rebus pictures are included (as in D1, D2, D6).
+   - Works without text (comics, picture stories) ARE included here (unlike
+     D3/D5), because the question is about illustrations, not text.
+   - A work without illustrations gets one fixed sentence, "Delo nima
+     ilustracij." (same idea as the other "nima ..." answers).
+
+
+RULES
+-----
+1. One row per titled work (with or without text).
+
+2. Pages of the row = all pages of the work: title page first, then the
+   continuation pages, in page order (same page links as D2-D7, see
+   dataset2_rules.txt).
+
+3. Answer = all boxes of the work's blocks on those pages (illustrations +
+   rebus pictures), sorted by page, then top to bottom, then left to right;
+   a box listed twice is written once.
+   - 1 page: [[x1, y1, x2, y2], ...]  (normalized 0-1, 4 decimals, as D1)
+   - several pages: [{"stran": K, "box": [x1, y1, x2, y2]}, ...]
+     (K = position of the page in the row, 1 = first image)
+   - no illustrations: "Delo nima ilustracij." (plain sentence, not JSON)
+   Illustrations of OTHER works on the same pages are not in the answer.
+
+4. Titles that occur twice on one page (readers' letters) are left out:
+   it is not clear which work is meant.
+
+5. Prompts: 20 variants for one page, 10 for several pages, plus a JSON
+   format instruction (5 wordings each, different for 1 page / several pages)
+   and for several pages a page-count sentence (5 wordings), all picked at
+   random (seed 42). The title is in „…“ quotes.
+
+6. id: <page_id>_<block id> (same ids as D3/D5). Image paths relative;
+   "image_path" is a string for 1 image, a list for several. Pages marked
+   needs_review are included.
+
+7. No train/test split in the file; use split_grouped/ by page. No row has
+   pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            2,683 (of 2,705 titled blocks)
+Split:           2,410 train / 273 test
+                 (multi-page rows: 164 train / 17 test)
+Boxes:           5,253
+
+Boxes per work:
+   0 ("Delo nima ilustracij.")   745  (670 train / 75 test)
+   1                           1,031
+   2-3                           533
+   4-10                          328
+   11 or more                     46  (most: 140, GOSPOD KOZAMURNIK, 19 pages)
+
+Images per row:
+   1          2,502 rows
+   2            163 rows
+   3-5           15 rows
+   6 or more      3 rows (6, 8 and 19 pages)
+
+
+WHAT IS LEFT OUT
+----------------
+   22  titles that occur twice on one page (readers' letters "Dragi
+       striček!", "Dragi Ciciban!" on 1955-56 pages)
+   Untitled works (no title to ask for).
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Score boxes as detection: match predicted to true boxes on the same page
+  (e.g. IoU >= 0.5), then precision / recall / F1 per row.
+- Score the "Delo nima ilustracij." rows separately (75 in test).
+- Long answers: up to 140 boxes (GOSPOD KOZAMURNIK, 19 pages). Rebus works
+  have many small boxes (up to 72).
+- Boxes and their assignment to works follow the annotation; errors there
+  belong to the separate manual evaluation of the annotation quality.
+
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d8.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset8.jsonl
+
+Options:
+  --max-pages N    skip works longer than N pages

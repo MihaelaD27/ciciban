@@ -1,0 +1,157 @@
+CICIBAN DATASET 5: TITLE -> TEXT + AUTHOR + ILLUSTRATOR
+=======================================================
+
+File:    dataset5.jsonl
+Script:  make_ciciban_d5.py  (page links and rebus text: ciciban_chains.py;
+         text joining: make_ciciban_d3.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-24
+
+
+TASK
+----
+The model gets the page image(s) and a TITLE, and returns the text of the
+work, its author and its illustrator, as a JSON object:
+    {"besedilo": "...", "avtor": "...", "ilustrator": "..."}
+
+Example (no author, no illustrator):
+{"id": "1945-46_page_003_t02",
+ "image_path": "images/1945-46_page_0003.jpg",
+ "conversations": [
+   {"from": "human", "value": "<image>\nZa delo z naslovom „IGRA S ŠIBICAMI“ vrni besedilo, avtorja in ilustratorja. Odgovori kot JSON: {\"besedilo\": ..., \"avtor\": ..., \"ilustrator\": ...}."},
+   {"from": "gpt", "value": "{\"besedilo\": \"Sestavi s šibicami ime velike madžarske reke Tisa.\\nPreloži dve šibici tako, da dobiš novo besedo — vsakemu pionirju dobro znano ime.\", \"avtor\": \"Besedilo nima avtorja.\", \"ilustrator\": \"Besedilo nima ilustratorja.\"}"}]}
+
+Example of a filled answer: 1975-76_page_002 "MIŠA IN HIŠA" ->
+    {"besedilo": "...", "avtor": "SAŠA VEGRI", "ilustrator": "MARJANCA JEMEC-BOŽIČ"}
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py. Each content block has a title, author, illustrator, text and type.
+
+2. 2026-12-24: D5 is built on top of D3. It has exactly the same rows (same
+   works, same pages, same texts, same train/test split); only the answer is
+   extended with the author and the illustrator.
+
+3. Missing author or illustrator: the same idea as the no-title answers in D2
+   and D4. The field gets one fixed sentence:
+       no author      -> "Besedilo nima avtorja."
+       no illustrator -> "Besedilo nima ilustratorja."
+
+4. Works over several pages: Ciciban often prints the credits at the END of a
+   story ("Napisal ... Narisal ..."), so the author or illustrator can be
+   missing on the title page but present on a continuation page. The script
+   takes them from the title block, and if they are empty there, from the
+   first continuation page that has them. This filled 28 authors and 56
+   illustrators.
+
+
+RULES
+-----
+1. Rows: exactly the D3 rows (see dataset3_rules.txt): one row per titled
+   work with text; works that continue on the next pages are joined with the
+   same page links as D2/D3/D4 (types merged, article = story, sentence cut
+   over a page break always joined). No page limit.
+
+2. "besedilo" = exactly the D3 answer (texts of all pages joined, line breaks
+   kept; rebus pictures read as words).
+
+3. "avtor" / "ilustrator" = as annotated, extra whitespace removed, original
+   casing kept. From the title block; if empty, from the first continuation
+   page that has one. If none: "Besedilo nima avtorja." /
+   "Besedilo nima ilustratorja."
+   (If the title block and a continuation page give different names, the
+   title block wins; this happened 8 times for each field, mostly short
+   signatures like "M." or "IVE" on the next page.)
+
+4. The author field is copied as Gemini wrote it, so it can also contain
+   translator or source notes, e.g. "Srbska pravljica / Prevedla KRISTINA
+   BRENKOVA" (whitespace normalized to one line).
+
+5. Prompts: 20 variants for one page, 10 for several pages, picked at random
+   (seed 42). The title is in „…“ quotes. Every prompt ends with a JSON format
+   instruction (5 wordings, see PROMPT SENTENCES).
+   Several pages: the prompt starts with "Podani sta 2 zaporedni strani." /
+   "Podane so N zaporedne strani." Rebus rows add
+   "Sličice, ki nadomeščajo besede, preberi kot besede."
+
+6. id: <page_id>_<block id> (same ids as D3). Image paths relative;
+   "image_path" is a string for 1 image, a list for several. Pages marked
+   needs_review are included.
+
+7. No train/test split in the file; use split_grouped/ by page. No row has
+   pages on both sides.
+
+
+WHAT IS INCLUDED
+----------------
+Rows:            2,642 (same as D3)
+Split:           2,372 train / 270 test
+Single page:     2,462 rows; several pages: 180 rows
+Rebus rows:      56
+
+Author / illustrator:
+   with author                   1,948    no author        694
+   with illustrator              1,153    no illustrator 1,489
+   both                          1,043
+   author only                     905
+   illustrator only                110
+   neither                         584
+
+Per volume (rows / with author / with illustrator):
+   1945-46    244 / 173 /  88
+   1947-48    169 / 132 /  91
+   1955-56    248 / 183 /  99
+   1965-66    226 / 162 / 139
+   1975-76    574 / 470 / 272
+   1982-83    664 / 513 / 276
+   1989-90    517 / 315 / 188
+
+
+WHAT IS LEFT OUT (same as D3, 63 titled blocks)
+----------------
+   41  title without text (comics, picture-only items)
+   22  same title twice on one page (readers' letters "Dragi Ciciban!" ...)
+   Untitled blocks never get a row (no title to ask for).
+
+
+NOTES FOR TRAINING AND TESTING
+------------------------------
+- Answers are JSON: check that the output parses, then score each field
+  separately: besedilo with CER/WER, avtor and ilustrator with exact match
+  (or after normalizing case and whitespace).
+- More than half of the illustrator fields are "Besedilo nima ilustratorja."
+  (1,489 of 2,642), so a model that always says "no illustrator" already gets
+  56% right on that field. Report scores for rows with and without an
+  illustrator separately.
+- Missing author/illustrator follows the annotation. Credits that are printed
+  but were missed by Gemini (or credited to the wrong work) belong to the
+  separate manual evaluation of the annotation quality.
+- Long answers: same texts as D3 (76 over 4,000 characters, longest 31,352).
+
+
+PROMPT SENTENCES (since 2026-12-25)
+-----------------------------------
+The short sentences that are added to some prompts have several wordings,
+picked at random (shared code in ciciban_chains.py):
+- number of pages (5 wordings; correct grammar for 2, 3-4 and 5+ pages,
+  e.g. "Podani sta 2 zaporedni strani.", "Dobiš 3 strani, ki si sledijo.",
+  "Podanih je 5 zaporednih strani.")
+- rebus note (5 wordings, e.g. "Sličice, ki nadomeščajo besede, preberi kot
+  besede.", "Kjer je namesto besede sličica, zapiši besedo.")
+- JSON format instruction (5 wordings, e.g. 'Odgovori kot JSON: ...',
+  'Vrni JSON oblike ...')
+
+Only the prompts changed (2026-12-25); all answers and images stayed the same.
+
+HOW TO REBUILD
+--------------
+cd /work/home/matejm/IJS/ciciban
+python make_ciciban_d5.py \
+  --input out_argon_meta/out_*/*_dataset.jsonl \
+  --images-dir images \
+  --output dataset5.jsonl
+
+Options:
+  --max-pages N    skip works longer than N pages

@@ -1,0 +1,133 @@
+CICIBAN DATASET 10: FULL EXTRACTION (CELOTNA EKSTRAKCIJA)
+=========================================================
+
+File:    dataset10.jsonl
+Script:  make_ciciban_d10.py  (page links: ciciban_chains.py)
+Source:  Gemini annotations (out_argon_meta/out_*/*_dataset.jsonl), 7 volumes, 1,418 pages
+Built:   2026-12-25
+
+
+TASK
+----
+The model gets one page, or a group of connected pages, and returns EVERYTHING
+on it: every work with its title, author, illustrator, whole text and the boxes
+of its illustrations.
+
+Example (2 connected pages, 1945-46 pages 3-4):
+  prompt: "<image>\n<image>\nPodani sta 2 zaporedni strani. Vrni vse naslove, besedila,
+           avtorje, ilustratorje in ilustracije na straneh, urejeno po delih.
+           Odgovori kot JSON seznam: [{"naslov": ..., ...}, ...]."
+  answer: [{"naslov": "KRIŽANKA", "avtor": "Besedilo nima avtorja.",
+            "ilustrator": "Besedilo nima ilustratorja.", "besedilo": "Odgovori in ...",
+            "ilustracije": [{"stran": 1, "box": [0.3038, 0.1289, 0.4163, 0.4129]}]},
+           ...,
+           {"naslov": "TINČE IN BINČE", "avtor": "JOSIP RIBIČIČ", "ilustrator": "Tone Kralj",
+            "besedilo": "MLADINSKA POVEST\n1.\nBila sta dvojčka. ...",
+            "ilustracije": [{"stran": 1, "box": [...]}, {"stran": 2, "box": [...]}, ...]}]
+
+
+HOW WE MADE IT
+--------------
+1. Annotation: every page was annotated with Gemini (model gemini-4-argon) + SAM3,
+   script gemini_sam3_pipeline_4argon3.py: content blocks with type, title, author, illustrator, text, boxes of
+   illustrations and, for a rebus, text pieces + pictures (segments).
+
+2. 2026-12-25: D10 puts all earlier tasks together (D1 boxes, D3 text, D5/D6
+   author + illustrator, D7 titles, D8 illustrations).
+   - Pages that have the same text go together (as in D2-D9): one row = one
+     group of connected pages, with NO page limit (user decision: all
+     connected pages, also the 19-page GOSPOD KOZAMURNIK group).
+   - A work that runs over a page break is written ONCE, with its whole text,
+     not as two halves.
+   - All missing values get the same fixed sentences as in the other datasets.
+   - Rebus pictures are included (as in D1, D2, D6, D8, D9).
+
+
+RULES
+-----
+1. Groups of pages: page n is joined to page n-1 when there is an accepted page
+   link (first block of page n untitled AND same type / same type after merging
+   / sentence continues mid-sentence; see dataset2_rules.txt). Every page is in
+   exactly one group. Most groups are one page.
+
+2. Works: blocks in reading order (as annotated). The first block of a later
+   page in the group is the continuation of the last work of the previous page
+   (that is what the link means); every other block is a new work.
+
+3. Each work is one JSON object, keys always in this order:
+   naslov       title; untitled own work -> "Besedilo nima naslova." (as D4)
+   avtor        first author found in the work's blocks (title block first)
+                -> else "Besedilo nima avtorja." (as D5/D6)
+   ilustrator   same way -> else "Besedilo nima ilustratorja."
+   besedilo     text of all its blocks joined (new line if the sentence ended,
+                else a space, as D3); rebus text rebuilt from its pieces with
+                picture words as plain words; no text -> "Delo nima besedila."
+   ilustracije  boxes of the work's illustrations + rebus pictures, normalized
+                0-1, 4 decimals, sorted by page, top, left, duplicates removed:
+                1 page:  [[x1, y1, x2, y2], ...]                (as D1)
+                several: [{"stran": K, "box": [...]}, ...]       (as D8, K = 1-based)
+                none:    "Delo nima ilustracij."
+
+4. Page with no content blocks at all -> answer "Na strani ni del." (17 rows).
+
+5. Prompts (several wordings, random with seed 42):
+   - 1 page: 10 task wordings + 5 answer-format sentences
+   - several pages: page-count sentence (5 wordings each for 2 / 3-4 / 5+,
+     correct grammar: "Podani sta 2 zaporedni strani.", "Podane so 3 zaporedne
+     strani.", "Podanih je 5 zaporednih strani.") + 10 task wordings + 5 format
+     sentences
+   - in 2 of 5 rows a sentence that lists the fixed "nima ..." answers
+   - if a rebus is on the pages: rebus note (5 wordings), e.g. "Sličice, ki
+     nadomeščajo besede, preberi kot besede."
+
+
+WHAT IS INCLUDED
+----------------
+Rows:                         1,173  (1,048 train / 125 test, split_grouped/)
+  one page:                   1,006
+  several pages:                167  (max 19 pages)
+  empty pages:                   17  ("Na strani ni del.")
+All 1,418 pages are used, each in exactly one row.
+
+Works:                        2,823
+  over a page break:            187  (written once, whole text)
+  without title:                118  ("Besedilo nima naslova.")
+  without author:               804
+  without illustrator:        1,598
+  without text:                  40  (comics / pictures only)
+  without illustrations:        785
+Illustration boxes:           5,569
+
+Answer length (characters): median 1,906, p90 5,065, p99 12,352,
+max 40,680 (1989-90 pages 339-357, 19 pages). Other long rows: 1945-46
+pages 84-88 (27,613), 1982-83 pages 141-150 (25,522). If a training run cannot
+take that, rebuild with --max-pages N; the rows are then left out (not cut).
+
+
+LEFT OUT
+--------
+Nothing: every page is in a row (no page limit, no missing images).
+
+
+NOTES
+-----
+- Groups here are a part of the split_grouped/ groups (that split joins pages
+  even more generously), so no row has pages in both train and test (checked:
+  0 rows across the split).
+- Field values are as Gemini annotated them. Wrong or missing titles, authors
+  and boxes (e.g. "TINČE IN BINČE" with "MLADINSKA POVEST" as start of the
+  text) are NOT fixed here; they belong to the manual evaluation of the
+  annotations (other part of the paper).
+- Blocks without a title on a page with no accepted link to the page before
+  are treated as own untitled works, as in D4.
+- Type of the work is not in D10 (see D11).
+
+
+HOW TO REBUILD
+--------------
+  cd /work/home/matejm/IJS/ciciban
+  python make_ciciban_d10.py \
+    --input out_argon_meta/out_*/*_dataset.jsonl \
+    --images-dir images \
+    --output dataset10.jsonl
+  (optional: --max-pages N, --seed 42, --approved page_links_decisions.json)
